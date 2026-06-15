@@ -1,0 +1,38 @@
+<section
+    class="settings-group"
+    [class.settings-group--active]="activeSection() === 'about'"
+    id="about"
+>
+    <header class="settings-group__header">
+        <div class="settings-group__header-icon">
+            <mat-icon>info</mat-icon>
+        </div>
+        <div class="settings-group__header-text">
+            <h3>{{ 'SETTINGS.ABOUT' | translate }}</h3>
+            <p>{{ 'SETTINGS.ABOUT_SUBTITLE' | translate }}</p>
+        </div>
+    </header>
+
+    <div class="setting-item">
+        <div class="setting-item__meta">
+            <h4>{{ 'SETTINGS.VERSION' | translate }}</h4>
+            <p>{{ 'SETTINGS.VERSION_DESCRIPTION' | translate }}</p>
+        </div>
+        <div class="setting-item__control version-block">
+            <span>{{ version() }}</span>
+            <small>{{ updateMessage() }}</small>
+        </div>
+    </div>
+
+    @if (isDesktop()) {
+        <div class="settings-note">
+            <strong>{{
+                'SETTINGS.EMBEDDED_MPV_NOTICE_TITLE' | translate
+            }}</strong>
+            <span>{{
+                'SETTINGS.EMBEDDED_MPV_NOTICE_DESCRIPTION' | translate
+            }}</span>
+        </div>
+    }
+
+</section>
