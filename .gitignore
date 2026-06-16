@@ -3,6 +3,9 @@
 # Bundled MPV binary (too large for GitHub — download from https://sourceforge.net/projects/mpv-player-windows/files/ and place in vendor/mpv/win32-x64/)
 vendor/mpv/win32-x64/mpv.exe
 
+# Runtime MPV shader cache (regenerated on every play, machine-specific)
+vendor/mpv/win32-x64/portable_config/cache/
+
 
 #compiled output 
 /dist 

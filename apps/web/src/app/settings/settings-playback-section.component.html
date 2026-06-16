@@ -412,4 +412,28 @@
             </div>
         </div>
     }
+
+    <div class="setting-item">
+        <div class="setting-item__meta">
+            <h4>{{ 'SETTINGS.CLEAR_MPV_CACHE_LABEL' | translate }}</h4>
+            <p>{{ 'SETTINGS.CLEAR_MPV_CACHE_DESCRIPTION' | translate }}</p>
+        </div>
+        <div class="setting-item__control">
+            <button
+                type="button"
+                mat-stroked-button
+                color="warn"
+                [disabled]="clearingCache()"
+                (click)="onClearMpvCache()"
+            >
+                <mat-icon>delete_sweep</mat-icon>
+                {{
+                    (clearingCache()
+                        ? 'SETTINGS.CLEAR_MPV_CACHE_CLEARING'
+                        : 'SETTINGS.CLEAR_MPV_CACHE_BUTTON'
+                    ) | translate
+                }}
+            </button>
+        </div>
+    </div>
 </section>

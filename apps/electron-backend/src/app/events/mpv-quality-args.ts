@@ -15,7 +15,7 @@ import {
     store,
 } from '../services/store.service';
 
-export type AiUpscalePreset = 'off' | 'mode-a' | 'mode-b' | 'mode-c' | 'fast';
+export type AiUpscalePreset = 'off' | 'mode-a' | 'mode-b' | 'mode-c' | 'fast' | '8k';
 
 function getShadersDirectory(): string {
     const base = app.isPackaged ? process.resourcesPath : process.cwd();
@@ -61,6 +61,15 @@ function buildAnime4kShaderChain(preset: AiUpscalePreset): string[] {
             'Anime4K_Restore_CNN_S.glsl',
             'Anime4K_Upscale_CNN_x2_S.glsl',
         ],
+        // 8K target: chained x2 upscales — 1080p → 4K → 8K with restore between passes.
+        // Very GPU-heavy; downsamples back to display resolution (looks like supersampling).
+        '8k': [
+            'Anime4K_Clamp_Highlights.glsl',
+            'Anime4K_Restore_CNN_VL.glsl',
+            'Anime4K_Upscale_CNN_x2_VL.glsl',
+            'Anime4K_Restore_CNN_M.glsl',
+            'Anime4K_Upscale_CNN_x2_M.glsl',
+        ],
     };
 
     const files = chains[preset].map((f) => path.join(dir, f));
@@ -70,8 +79,19 @@ function buildAnime4kShaderChain(preset: AiUpscalePreset): string[] {
 export function buildMpvQualityArgs(): string[] {
     const args: string[] = [];
 
-    // Low latency live stream settings — always on
-    args.push('--profile=low-latency', '--cache-pause=no');
+    // Balanced live streaming — bigger buffer + tolerate brief blips + auto-reconnect
+    args.push(
+        '--cache=yes',
+        '--cache-pause=yes',
+        '--cache-pause-wait=3',
+        '--cache-pause-initial=yes',
+        '--video-sync=audio',
+        '--demuxer-lavf-o-append=reconnect=1',
+        '--demuxer-lavf-o-append=reconnect_streamed=1',
+        '--demuxer-lavf-o-append=reconnect_on_network_error=1',
+        '--demuxer-lavf-o-append=reconnect_on_http_error=4xx,5xx',
+        '--demuxer-lavf-o-append=reconnect_delay_max=5'
+    );
 
     const hwDecode = store.get(MPV_HW_DECODE, true);
     args.push(hwDecode ? '--hwdec=d3d11va-copy' : '--hwdec=no');
@@ -111,16 +131,12 @@ export function buildMpvQualityArgs(): string[] {
         args.push(`--sharpen=${(sharpen / 100).toFixed(2)}`);
     }
 
-    const cacheSize = store.get(MPV_CACHE_SIZE, 0);
-    if (cacheSize > 0) {
-        args.push(
-            '--cache=yes',
-            `--demuxer-max-bytes=${cacheSize}MiB`,
-            '--demuxer-readahead-secs=0.5'
-        );
-    } else {
-        args.push('--cache=no');
-    }
+    const cacheSize = store.get(MPV_CACHE_SIZE, 32);
+    args.push(
+        `--demuxer-max-bytes=${Math.max(cacheSize, 8)}MiB`,
+        '--demuxer-readahead-secs=8',
+        '--cache-secs=10'
+    );
 
 
     const brightness = store.get(MPV_BRIGHTNESS, 0);

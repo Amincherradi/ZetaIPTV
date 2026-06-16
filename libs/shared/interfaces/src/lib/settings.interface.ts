@@ -67,7 +67,7 @@ export function normalizeDashboardRailsSettings(
 }
 
 export type MpvUpscale = 'bilinear' | 'lanczos' | 'ewa_lanczossharp';
-export type MpvAiUpscale = 'off' | 'mode-a' | 'mode-b' | 'mode-c' | 'fast';
+export type MpvAiUpscale = 'off' | 'mode-a' | 'mode-b' | 'mode-c' | 'fast' | '8k';
 
 /**
  * Describes all available settings options of the application

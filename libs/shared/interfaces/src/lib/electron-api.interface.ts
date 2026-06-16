@@ -756,6 +756,9 @@ export interface ElectronBridgeApi {
     ) => Promise<ExternalPlayerSession | null>;
     getEmbeddedMpvSupport: () => Promise<EmbeddedMpvSupport>;
     prepareEmbeddedMpv?: () => Promise<EmbeddedMpvSupport>;
+    clearMpvCache?: () => Promise<{ deletedFiles: number }>;
+    toggleMpvStats?: () => Promise<void>;
+    prewarmHosts?: (urls: string[]) => Promise<{ warmed: number }>;
     createEmbeddedMpvSession: (
         bounds: EmbeddedMpvBounds,
         title?: string,

@@ -46,6 +46,12 @@ export interface OpenExternalPlayerRequest {
 let mpvProcess: ChildProcess | null = null;
 let mpvSocketPath: string | null = null;
 let positionPollingInterval: NodeJS.Timeout | null = null;
+let freezeDetectorInterval: NodeJS.Timeout | null = null;
+let currentStreamUrl: string | null = null;
+let lastObservedPosition: number | null = null;
+let stuckCheckCount = 0;
+const FREEZE_DETECTOR_INTERVAL_MS = 2000;
+const FREEZE_THRESHOLD_CHECKS = 3; // 3 × 2s = 6 seconds frozen → reload
 
 function getMpvPath(options: PlayerPathOptions = {}): string {
     return (
@@ -128,6 +134,69 @@ function stopPositionPolling(): void {
     }
 }
 
+function stopFreezeDetector(): void {
+    if (freezeDetectorInterval) {
+        clearInterval(freezeDetectorInterval);
+        freezeDetectorInterval = null;
+    }
+    lastObservedPosition = null;
+    stuckCheckCount = 0;
+}
+
+function startFreezeDetector(): void {
+    stopFreezeDetector();
+    if (!mpvSocketPath) {
+        return;
+    }
+    const socketPath = mpvSocketPath;
+
+    freezeDetectorInterval = setInterval(async () => {
+        try {
+            const position = await getMpvProperty(socketPath, 'time-pos');
+            if (position === null) {
+                return;
+            }
+
+            if (
+                lastObservedPosition !== null &&
+                Math.abs(position - lastObservedPosition) < 0.05
+            ) {
+                stuckCheckCount += 1;
+                traceExternalPlayer('freeze detector tick', {
+                    position,
+                    stuckCheckCount,
+                });
+
+                if (stuckCheckCount >= FREEZE_THRESHOLD_CHECKS) {
+                    traceExternalPlayer(
+                        'mpv frozen — auto-restarting stream',
+                        { position }
+                    );
+                    stuckCheckCount = 0;
+                    await reloadCurrentStream();
+                }
+            } else {
+                stuckCheckCount = 0;
+            }
+
+            lastObservedPosition = position;
+        } catch {
+            // Socket transient error — ignore one tick
+        }
+    }, FREEZE_DETECTOR_INTERVAL_MS);
+}
+
+async function reloadCurrentStream(): Promise<void> {
+    if (!currentStreamUrl || !mpvSocketPath || !mpvProcess) {
+        return;
+    }
+    try {
+        await sendMpvCommand('loadfile', [currentStreamUrl, 'replace']);
+    } catch (err) {
+        console.error('Auto-restart loadfile failed:', err);
+    }
+}
+
 function shouldIgnoreMpvStdoutLine(line: string): boolean {
     return /^(\(Paused\)\s*)?AV:\s/.test(line);
 }
@@ -196,7 +265,9 @@ function killStoredMpvProcess(reason: string): void {
     mpvProcess.kill();
     mpvProcess = null;
     mpvSocketPath = null;
+    currentStreamUrl = null;
     stopPositionPolling();
+    stopFreezeDetector();
 }
 
 export function setMpvReuseInstance(reuseInstance: boolean): void {
@@ -215,6 +286,22 @@ export function setMpvReuseInstance(reuseInstance: boolean): void {
  */
 export function shutdownMpvSession(): void {
     killStoredMpvProcess('kill reused mpv process on app shutdown');
+}
+
+/**
+ * Toggle MPV's built-in stream stats overlay (the same overlay you get by
+ * pressing `i` inside MPV). Shows bitrate, dropped frames, cache state, etc.
+ * No-op if no MPV instance is currently running.
+ */
+export async function toggleMpvStatsOverlay(): Promise<void> {
+    if (!mpvSocketPath || !mpvProcess || mpvProcess.killed) {
+        return;
+    }
+    try {
+        await sendMpvCommand('script-binding', ['stats/display-stats-toggle']);
+    } catch (err) {
+        console.error('Failed to toggle MPV stats overlay:', err);
+    }
 }
 
 export async function openMpvPlayer({
@@ -318,6 +405,10 @@ export async function openMpvPlayer({
 
                 await sendMpvCommand('loadfile', loadFileArgs);
                 traceExternalPlayer('loaded new url in existing mpv instance');
+                currentStreamUrl = url;
+                stuckCheckCount = 0;
+                lastObservedPosition = null;
+                startFreezeDetector();
 
                 externalPlayerSessions.attachCloser(session.id, async () => {
                     try {
@@ -502,9 +593,14 @@ export async function openMpvPlayer({
             if (reuseInstance && socketPath) {
                 mpvProcess = proc;
                 mpvSocketPath = socketPath;
+                currentStreamUrl = url;
+                stuckCheckCount = 0;
+                lastObservedPosition = null;
                 traceExternalPlayer('stored mpv process for reuse', {
                     socketPath,
                 });
+                // Start freeze detector once MPV has had time to load the stream
+                setTimeout(() => startFreezeDetector(), 3000);
             } else {
                 proc.unref();
             }

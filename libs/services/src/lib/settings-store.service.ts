@@ -54,7 +54,7 @@ const DEFAULT_SETTINGS: Settings = {
     mpvDeband: true,
     mpvUpscale: 'ewa_lanczossharp' as MpvUpscale,
     mpvSharpen: 25,
-    mpvCacheSize: 1,
+    mpvCacheSize: 32,
     mpvBrightness: 0,
     mpvContrast: 0,
     mpvSaturation: 0,

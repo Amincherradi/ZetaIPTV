@@ -1,5 +1,10 @@
-import { ipcMain } from 'electron';
+import { ipcMain, app } from 'electron';
+import { existsSync, readdirSync, unlinkSync, statSync } from 'fs';
+import path from 'path';
+import dns from 'dns';
+import net from 'net';
 import { normalizeExternalPlayerArguments } from '@iptvnator/shared/interfaces';
+import { shutdownMpvSession, toggleMpvStatsOverlay } from './mpv-session.service';
 import {
     MPV_AI_UPSCALE,
     MPV_BRIGHTNESS,
@@ -82,4 +87,101 @@ ipcMain.handle('SETTINGS_UPDATE', (_event, arg) => {
         // Update HTTP server
         httpServer.updateSettings(enabled, port);
     }
+});
+
+ipcMain.handle('CLEAR_MPV_CACHE', () => {
+    // Kill the persisted MPV instance so the next channel start has an empty buffer
+    shutdownMpvSession();
+
+    // Delete on-disk shader cache so MPV recompiles fresh
+    const baseDir = app.isPackaged ? process.resourcesPath : process.cwd();
+    const cacheDir = path.join(
+        baseDir,
+        'vendor',
+        'mpv',
+        'win32-x64',
+        'portable_config',
+        'cache'
+    );
+
+    let deletedFiles = 0;
+    if (existsSync(cacheDir)) {
+        for (const entry of readdirSync(cacheDir)) {
+            const entryPath = path.join(cacheDir, entry);
+            try {
+                if (statSync(entryPath).isFile()) {
+                    unlinkSync(entryPath);
+                    deletedFiles += 1;
+                }
+            } catch {
+                // Ignore individual file errors — some cache entries may be locked
+            }
+        }
+    }
+
+    return { deletedFiles };
+});
+
+ipcMain.handle('TOGGLE_MPV_STATS', async () => {
+    await toggleMpvStatsOverlay();
+});
+
+ipcMain.handle('PREWARM_HOSTS', async (_event, urls: string[]) => {
+    if (!Array.isArray(urls) || urls.length === 0) {
+        return { warmed: 0 };
+    }
+
+    // Extract unique host:port pairs from the URL list
+    const targets = new Map<string, { host: string; port: number }>();
+    for (const url of urls) {
+        try {
+            const parsed = new URL(url);
+            const port =
+                parsed.port !== ''
+                    ? Number(parsed.port)
+                    : parsed.protocol === 'https:'
+                      ? 443
+                      : 80;
+            targets.set(`${parsed.hostname}:${port}`, {
+                host: parsed.hostname,
+                port,
+            });
+        } catch {
+            // Ignore malformed entries
+        }
+    }
+
+    let warmed = 0;
+    await Promise.all(
+        Array.from(targets.values()).map(
+            ({ host, port }) =>
+                new Promise<void>((resolve) => {
+                    dns.lookup(host, (lookupErr, address) => {
+                        if (lookupErr || !address) {
+                            resolve();
+                            return;
+                        }
+                        // Quick TCP handshake then close — primes the OS-level
+                        // socket cache and the provider's per-IP TLS cache.
+                        const socket = net.connect({
+                            host: address,
+                            port,
+                            timeout: 1500,
+                        });
+                        const done = () => {
+                            socket.destroy();
+                            resolve();
+                        };
+                        socket.once('connect', () => {
+                            warmed += 1;
+                            done();
+                        });
+                        socket.once('timeout', done);
+                        socket.once('error', () => resolve());
+                    });
+                })
+        )
+    );
+
+    return { warmed };
 });

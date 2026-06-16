@@ -1,4 +1,4 @@
-import { computed, DestroyRef, inject, Injectable } from '@angular/core';
+import { computed, DestroyRef, effect, inject, Injectable } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
@@ -121,6 +121,25 @@ export class WorkspaceShellFacade {
         });
 
         document.addEventListener('keydown', this.onDocumentKeydown);
+
+        // Pre-warm DNS + TCP handshake to the active Xtream/Stalker server
+        // whenever the active playlist changes. Cuts ~200-400ms off the
+        // first channel switch after navigation. No-op outside Electron.
+        const prewarmedHosts = new Set<string>();
+        effect(() => {
+            const playlist = this.activePlaylist();
+            const host =
+                (playlist?.serverUrl as string | undefined) ??
+                (playlist?.url as string | undefined);
+            if (!host || prewarmedHosts.has(host)) return;
+            prewarmedHosts.add(host);
+            const bridge = (window as Window & { electron?: { prewarmHosts?: (urls: string[]) => Promise<unknown> } }).electron;
+            if (bridge?.prewarmHosts) {
+                void bridge.prewarmHosts([host]).catch(() => {
+                    // Pre-warm is best-effort, ignore failures
+                });
+            }
+        });
     }
 
     get isElectron(): boolean {

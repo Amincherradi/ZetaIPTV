@@ -375,6 +375,12 @@ const electronApi: ElectronBridgeApi = {
         ipcRenderer.invoke('EMBEDDED_MPV_SUPPORT'),
     prepareEmbeddedMpv: (): Promise<EmbeddedMpvSupport> =>
         ipcRenderer.invoke('EMBEDDED_MPV_PREPARE'),
+    clearMpvCache: (): Promise<{ deletedFiles: number }> =>
+        ipcRenderer.invoke('CLEAR_MPV_CACHE'),
+    toggleMpvStats: (): Promise<void> =>
+        ipcRenderer.invoke('TOGGLE_MPV_STATS'),
+    prewarmHosts: (urls: string[]): Promise<{ warmed: number }> =>
+        ipcRenderer.invoke('PREWARM_HOSTS', urls),
     createEmbeddedMpvSession: (
         bounds: EmbeddedMpvBounds,
         title?: string,
